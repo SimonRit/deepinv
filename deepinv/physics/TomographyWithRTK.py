@@ -1,14 +1,16 @@
-
-import itk
 import torch
-from itk import RTK as rtk
 from deepinv.physics.forward import LinearPhysics, adjoint_function
+from types import ModuleType
 
-import matplotlib.pyplot as plt
-
-if "cuda_image_from_cuda_array" not in itk.__dir__():
-
-    raise Exception("Cuda-Array-Interface is not available in the environment. Please update your ITK version.")
+def import_itk_rtk() -> (ModuleType, ModuleType):
+    try:
+        import itk
+        from itk import RTK as rtk
+        return (itk, rtk)
+    except ImportError:  # pragma: no cover
+        raise ImportError(
+            "itk-rtk is required to use TomographyWithRTK. It can be installed with itk-rtk-cuda128."
+        )
 
 class TomographyWithRTK(LinearPhysics):
     r"""Computed Tomography operator with ITK-RTK CUDA backend.
@@ -61,7 +63,9 @@ class TomographyWithRTK(LinearPhysics):
         :param bool normalize: If True, normalize operator to unit norm.
         :param float stepsize: Ray marching step size.
         """
-            
+
+        (itk, rtk) = import_itk_rtk()
+
         super().__init__(*args, **kwargs)
             
         self._NB_STACK = 2
@@ -171,6 +175,8 @@ class TomographyWithRTK(LinearPhysics):
         :return: projection of shape [B,C,...,A,N]
         """
         
+        (itk, rtk) = import_itk_rtk()
+
         x_stacked = x.squeeze(0).squeeze(0)
 
         # Add a dimension to simulate a 2D projection in fanbeam mode
@@ -218,6 +224,8 @@ class TomographyWithRTK(LinearPhysics):
         :return: scaled back-projection of shape [B,C,...,H,W]
         """
         
+        (itk, rtk) = import_itk_rtk()
+
         y_stacked = y.squeeze(0).squeeze(0)
 
         # Add a dimension to simulate a 2D backprojection in fanbeam mode
@@ -268,6 +276,9 @@ class TomographyWithRTK(LinearPhysics):
         :param float hann: Cut frequency for Hann window in ]0,1] (0.0 disables it)
         :return reconstruction using the FDK algorithm of shape [B,C,...,H,W]
         """
+
+        (itk, rtk) = import_itk_rtk()
+
         y_stacked = y.squeeze(0).squeeze(0)
         
         # Add a dimension to simulate a 2D reconstruction if in fanbeam mode
