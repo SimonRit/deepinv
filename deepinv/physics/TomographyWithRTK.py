@@ -48,7 +48,7 @@ class TomographyWithRTK(LinearPhysics):
         mode:str,
         verbose:bool=False,
         normalize:bool=False,
-        stepsize:bool=None,
+        ray_step_size:float=0.,
         *args,
         **kwargs,
     ):
@@ -61,7 +61,7 @@ class TomographyWithRTK(LinearPhysics):
         :param str mode: Either ``"fanbeam"`` or ``"conebeam"``.
         :param bool verbose: If True, print geometry configuration.
         :param bool normalize: If True, normalize operator to unit norm.
-        :param float stepsize: Ray marching step size.
+        :param float ray_step_size: Step size along the ray.
         """
 
         (itk, rtk) = import_itk_rtk()
@@ -126,10 +126,10 @@ class TomographyWithRTK(LinearPhysics):
                 self.imagesource_information["origin"][1] 
             ]
 
-        if stepsize is None:
-            self.stepsize = self.imagesource_information["spacing"][1] 
+        if ray_step_size is 0.:
+            self.ray_step_size = self.imagesource_information["spacing"][1] 
         else:
-            self.stepsize = stepsize
+            self.ray_step_size = ray_step_size
 
         if normalize:
             self.norm_mat = self.compute_norm(torch.randn((1, 1, *self.imagesource_information["size"]), device=device)).sqrt()
@@ -200,7 +200,7 @@ class TomographyWithRTK(LinearPhysics):
         forward_projector.SetGeometry(self.geometry)
         forward_projector.SetInput(fp_source.GetOutput())
         forward_projector.SetInput(1, imageSource_cuda)
-        forward_projector.SetStepSize(self.stepsize)
+        forward_projector.SetStepSize(self.ray_step_size)
         forward_projector.Update()
         Ax = forward_projector.GetOutput()
         Ax.DisconnectPipeline()
@@ -250,7 +250,7 @@ class TomographyWithRTK(LinearPhysics):
         back_projector.SetGeometry(self.geometry)
         back_projector.SetInput(0, fp_source.GetOutput())
         back_projector.SetInput(1, projection_cuda)
-        back_projector.SetStepSize(self.stepsize)
+        back_projector.SetStepSize(self.ray_step_size)
         back_projector.Update()
         Atx = back_projector.GetOutput()
         Atx.DisconnectPipeline()

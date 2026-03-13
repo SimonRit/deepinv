@@ -103,7 +103,7 @@ physics = TomographyWithRTK(
     normalize=False, 
     noise_model=GaussianNoise(sigma=noise_level),
     mode='conebeam',
-    stepsize=0.15
+    ray_step_size=0.15
 )
 
 # Application of the operator and computing the pseudo inverse using the FDK algorithm
