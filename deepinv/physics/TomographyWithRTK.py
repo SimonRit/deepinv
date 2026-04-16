@@ -43,8 +43,8 @@ class TomographyWithRTK(LinearPhysics):
     def __init__(
         self,
         geometry:any,
-        detector_information: dict[str, list],
-        imagesource_information: dict[str, list],
+        projection_stack_information: dict[str, list],
+        volume_information: dict[str, list],
         mode:str,
         verbose:bool=False,
         normalize:bool=False,
@@ -54,9 +54,9 @@ class TomographyWithRTK(LinearPhysics):
     ):
         """
         :param geometry: RTK geometry object defining source/detector trajectory.
-        :param detector_information: Dictionary describing detector grid
+        :param projection_stack_information: Dictionary describing the projection stack information
             (size, spacing, origin, offset).
-        :param imagesource_information: Dictionary describing reconstruction
+        :param volume_information: Dictionary describing reconstruction
             volume grid (size, spacing, origin).
         :param str mode: Either ``"fanbeam"`` or ``"conebeam"``.
         :param bool verbose: If True, print geometry configuration.
@@ -73,18 +73,18 @@ class TomographyWithRTK(LinearPhysics):
         self._CUDA_IMAGE_TYPE = itk.CudaImage[itk.F, 3]
 
         self.geometry = geometry
-        self.projectionOffY = detector_information["offset"]
+        self.projectionOffY = projection_stack_information["offset"]
         self.normalize = normalize
         self.mode = mode
-        
-        self.detector_information = detector_information
-        self.imagesource_information = imagesource_information
-        
+
+        self.projection_stack_information = projection_stack_information
+        self.volume_information = volume_information
+
         if mode not in ("fanbeam", "conebeam"):
             raise ValueError(f"mode {mode!r} unrecognized (expected 'fanbeam' or 'conebeam')")
 
-        self._validate_info(mode, self.detector_information, "detector_information")
-        self._validate_info(mode, self.imagesource_information, "imagesource_information")
+        self._validate_info(mode, self.projection_stack_information, "projection_stack_information")
+        self._validate_info(mode, self.volume_information, "volume_information")
 
 
         # ---------------------------------------------------------
@@ -92,38 +92,38 @@ class TomographyWithRTK(LinearPhysics):
         # ---------------------------------------------------------
         if mode == 'fanbeam':
             
-            self.detector_information["spacing"] = [
-                self.detector_information["spacing"][0],
-                self.detector_information["spacing"][0],
-                self.detector_information["spacing"][1] 
+            self.projection_stack_information["spacing"] = [
+                self.projection_stack_information["spacing"][0],
+                self.projection_stack_information["spacing"][0],
+                self.projection_stack_information["spacing"][1] 
             ]
-            self.detector_information["size"] = [
-                self.detector_information["size"][0],
+            self.projection_stack_information["size"] = [
+                self.projection_stack_information["size"][0],
                 self._NB_STACK_PROJ,
-                self.detector_information["size"][1] 
+                self.projection_stack_information["size"][1]
             ]
-            self.detector_information["origin"] = [
-                self.detector_information["origin"][0],
-                -(self.detector_information["spacing"][1] * self._NB_STACK_PROJ/2 + self.projectionOffY) + self.detector_information["spacing"][1]/2 ,
-                self.detector_information["origin"][1] 
+            self.projection_stack_information["origin"] = [
+                self.projection_stack_information["origin"][0],
+                -(self.projection_stack_information["spacing"][1] * self._NB_STACK_PROJ/2 + self.projectionOffY) + self.projection_stack_information["spacing"][1]/2 ,
+                self.projection_stack_information["origin"][1]
             ]
 
-            
-            self.imagesource_information["spacing"] = [
-                self.imagesource_information["spacing"][0],
-                self.imagesource_information["spacing"][0],
-                self.imagesource_information["spacing"][1] 
+
+            self.volume_information["spacing"] = [
+                self.volume_information["spacing"][0],
+                1.,
+                self.volume_information["spacing"][1]
             ]
-            self.imagesource_information["size"] = [
-                self.imagesource_information["size"][0],
+            self.volume_information["size"] = [
+                self.volume_information["size"][0],
                 self._NB_STACK,
-                self.imagesource_information["size"][1] 
+                self.volume_information["size"][1]
             ]
-    
-            self.imagesource_information["origin"] = [
-                self.imagesource_information["origin"][0],
-                -self.imagesource_information["spacing"][1] * self._NB_STACK / 2 + self.imagesource_information["spacing"][1]/2,
-                self.imagesource_information["origin"][1] 
+
+            self.volume_information["origin"] = [
+                self.volume_information["origin"][0],
+                -0.5 * (self._NB_STACK-1),
+                self.volume_information["origin"][1]
             ]
 
         if ray_step_size is 0.:
@@ -132,21 +132,21 @@ class TomographyWithRTK(LinearPhysics):
             self.ray_step_size = ray_step_size
 
         if normalize:
-            self.norm_mat = self.compute_norm(torch.randn((1, 1, *self.imagesource_information["size"]), device=device)).sqrt()
+            self.norm_mat = self.compute_norm(torch.randn((1, 1, *self.volume_information["size"]), device=device)).sqrt()
         else:
             self.norm_mat = None
 
         if verbose:
-            print("Detector Informations : ")
-            print(self.detector_information["size"]) 
-            print(self.detector_information["origin"]) 
-            print(self.detector_information["spacing"]) 
+            print("Projection stack information: ")
+            print(self.projection_stack_information["size"])
+            print(self.projection_stack_information["origin"])
+            print(self.projection_stack_information["spacing"])
 
-            print("Source Informations : ")
-            print(self.imagesource_information["size"]) 
-            print(self.imagesource_information["origin"]) 
-            print(self.imagesource_information["spacing"]) 
-            
+            print("Output volume information: ")
+            print(self.volume_information["size"])
+            print(self.volume_information["origin"])
+            print(self.volume_information["spacing"])
+
     def _validate_info(self, mode: str, info: dict[str, int | float], name: str) -> None:
         """ Validate that all array-like values in ``info`` have the expected length for the given mode.
 
@@ -185,13 +185,13 @@ class TomographyWithRTK(LinearPhysics):
 
         # Cast from tensor to ITK cuda image
         imageSource_cuda = itk.cuda_image_from_cuda_array(x_stacked)
-        imageSource_cuda.SetOrigin(self.imagesource_information["origin"])
-        imageSource_cuda.SetSpacing(self.imagesource_information["spacing"])
-        
+        imageSource_cuda.SetOrigin(self.volume_information["origin"])
+        imageSource_cuda.SetSpacing(self.volume_information["spacing"])
+
         fp_source = rtk.ConstantImageSource[self._CUDA_IMAGE_TYPE].New()
-        fp_source.SetSize(self.detector_information["size"])
-        fp_source.SetOrigin(self.detector_information["origin"]) 
-        fp_source.SetSpacing(self.detector_information["spacing"])
+        fp_source.SetSize(self.projection_stack_information["size"])
+        fp_source.SetOrigin(self.projection_stack_information["origin"])
+        fp_source.SetSpacing(self.projection_stack_information["spacing"])
         fp_source.SetConstant(0.0)
         fp_source.Update()
     
@@ -234,17 +234,17 @@ class TomographyWithRTK(LinearPhysics):
 
         # Cast from tensor to ITK cuda image
         projection_cuda = itk.cuda_image_from_cuda_array(y_stacked)
-        projection_cuda.SetOrigin(self.detector_information["origin"])
-        projection_cuda.SetSpacing(self.detector_information["spacing"])
-        
+        projection_cuda.SetOrigin(self.projection_stack_information["origin"])
+        projection_cuda.SetSpacing(self.projection_stack_information["spacing"])
+
         fp_source = rtk.ConstantImageSource[self._CUDA_IMAGE_TYPE].New()
 
-        fp_source.SetSize(self.imagesource_information["size"])
-        fp_source.SetOrigin(self.imagesource_information["origin"]) 
-        fp_source.SetSpacing(self.imagesource_information["spacing"])
+        fp_source.SetSize(self.volume_information["size"])
+        fp_source.SetOrigin(self.volume_information["origin"])
+        fp_source.SetSpacing(self.volume_information["spacing"])
         fp_source.SetConstant(0.0)
         fp_source.Update()
-            
+
         # Backprojection: A^T x
         back_projector = rtk.CudaRayCastBackProjectionImageFilter.New()
         back_projector.SetGeometry(self.geometry)
@@ -287,15 +287,15 @@ class TomographyWithRTK(LinearPhysics):
 
         # Cast from tensor to ITK cuda image
         projection_cuda = itk.cuda_image_from_cuda_array(y_stacked)
-        projection_cuda.SetOrigin(self.detector_information["origin"])
-        projection_cuda.SetSpacing(self.detector_information["spacing"])
-        
+        projection_cuda.SetOrigin(self.projection_stack_information["origin"])
+        projection_cuda.SetSpacing(self.projection_stack_information["spacing"])
+
         # Initialize the source
         fp_source = rtk.ConstantImageSource[self._CUDA_IMAGE_TYPE].New()
 
-        fp_source.SetSize(self.imagesource_information["size"])
-        fp_source.SetOrigin(self.imagesource_information["origin"]) 
-        fp_source.SetSpacing(self.imagesource_information["spacing"])
+        fp_source.SetSize(self.volume_information["size"])
+        fp_source.SetOrigin(self.volume_information["origin"])
+        fp_source.SetSpacing(self.volume_information["spacing"])
         fp_source.SetConstant(0.0)
         fp_source.Update()                
         

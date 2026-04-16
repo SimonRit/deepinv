@@ -79,7 +79,7 @@ for i in range(0, numberOfProjections):
     angle = i * angularArc / numberOfProjections
     geometry.AddProjection(sid, sdd, angle)
 
-detector_information = {
+projection_stack_information = {
     "spacing": [1, 1, 1],
     "size": [100, 100, 600],
     "origin": [-50, -50, 0],
@@ -87,7 +87,7 @@ detector_information = {
 }
 
 
-imagesource_information = {
+volume_information = {
     "spacing": [1, 1, 1],
     "size": [64, 64, 64],
     "origin": [-32.0, -32.0, -32],
@@ -97,8 +97,8 @@ imagesource_information = {
 noise_level = 3e-1
 physics = TomographyWithRTK(
     geometry=geometry, 
-    detector_information=detector_information, 
-    imagesource_information=imagesource_information, 
+    projection_stack_information=projection_stack_information,
+    volume_information=volume_information,
     verbose=True, 
     normalize=False, 
     noise_model=GaussianNoise(sigma=noise_level),
