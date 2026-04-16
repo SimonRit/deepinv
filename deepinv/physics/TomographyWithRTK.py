@@ -193,8 +193,6 @@ class TomographyWithRTK(LinearPhysics):
         fp_source.SetSize(self.projection_stack_information["size"])
         fp_source.SetOrigin(self.projection_stack_information["origin"])
         fp_source.SetSpacing(self.projection_stack_information["spacing"])
-        fp_source.SetConstant(0.0)
-        fp_source.Update()
     
         # Forward projection: Ax
         forward_projector = rtk.CudaForwardProjectionImageFilter[self._CUDA_IMAGE_TYPE].New()
@@ -239,8 +237,6 @@ class TomographyWithRTK(LinearPhysics):
         fp_source.SetSize(self.volume_information["size"])
         fp_source.SetOrigin(self.volume_information["origin"])
         fp_source.SetSpacing(self.volume_information["spacing"])
-        fp_source.SetConstant(0.0)
-        fp_source.Update()
 
         # Backprojection: A^T x
         back_projector = rtk.CudaRayCastBackProjectionImageFilter.New()
@@ -294,14 +290,11 @@ class TomographyWithRTK(LinearPhysics):
 
         # Initialize the source
         fp_source = rtk.ConstantImageSource[self._CUDA_IMAGE_TYPE].New()
-
         fp_source.SetSize(self.volume_information["size"])
         origin = self.volume_information["origin"]
         origin[1] = 0.
         fp_source.SetOrigin(origin)
         fp_source.SetSpacing(self.volume_information["spacing"])
-        fp_source.SetConstant(0.0)
-        fp_source.Update()                
         
         # Define the parker filter for short scan artefact correction
         parker = rtk.CudaParkerShortScanImageFilter.New(Geometry=self.geometry)
