@@ -88,14 +88,14 @@ for i in range(0, numberOfProjections):
 projection_stack_information = {
     "spacing": [1, 1, 1],
     "size": [100, 100, 600],
-    "origin": [-50.0, -50.0, 0.0],
+    "origin": [-49.5, -49.5, 0.0],
 }
 
 
 volume_information = {
     "spacing": [1, 1, 1],
     "size": [64, 64, 64],
-    "origin": [-32.0, -32.0, -32.0],
+    "origin": [-31.5, -31.5, -31.5],
 }
 
 # Instantiation of the operator
