@@ -1,6 +1,5 @@
-
 """
-2-3D CBCT volume reconstruction using the ITK-RTK backend and Total-Variation (TV) prior
+2-3D CBCT volume reconstruction using the RTK backend and Total-Variation (TV) prior
 ========================================================================================
 
 This example shows 3D cone-beam CT (CBCT) reconstruction using the Reconstruction Toolkit (RTK) library.
@@ -38,14 +37,17 @@ RESULTS_DIR = BASE_DIR / "results"
 # %%
 # Generation of the Shepp-Logan phantom
 # -----------------------------------------
-# Here, we genetare the 3D phantom through the RTK library. And convert it from an ITK image to a Torch tensor.
-# Note that the phantom value es are from 0 to 2 rather than the normalized 0 to 1. And its pixel value dyanmica are much different [0, 1.02, 1.04, 1.06, 2] to make it closeer to real CBCT acqustion of the human body. (soft tissue and bones)
+# Here, we generate the 3D phantom through the RTK library. And convert it from an ITK image to a Torch tensor.
+# Note that the phantom values are from 0 to 2 rather than the normalized 0 to 1.
 
 ImageType = itk.Image[itk.F, 3]
-slice_of_interest = 24 # Use for visualization
+slice_of_interest = 24  # Use for visualization
 
 source = rtk.constant_image_source(
-    size=[64, 64, 64], spacing=[4.0] * 3, ttype=[ImageType], origin=[-128.0, -128.0, -128]
+    size=[64, 64, 64],
+    spacing=[4.0] * 3,
+    ttype=[ImageType],
+    origin=[-128.0, -128.0, -128.0],
 )
 
 shepploganFilter = rtk.DrawSheppLoganFilter.New()
@@ -57,10 +59,14 @@ itk_gpu_image = itk.cuda_image_from_image(shepploganFilter.GetOutput())
 itk_gpu_tensor = torch.tensor(itk_gpu_image).unsqueeze(0).unsqueeze(0)
 
 # Display slice of the volume
-plt.imshow((itk_gpu_tensor.cpu()[0, 0, :, slice_of_interest, :]), vmin=0.99, vmax=1.04, cmap="gray")
+plt.imshow(
+    (itk_gpu_tensor.cpu()[0, 0, :, slice_of_interest, :]),
+    vmin=0.99,
+    vmax=1.04,
+    cmap="gray",
+)
 plt.colorbar()
 plt.show()
-
 
 # %%
 # Definition of forward operator and noise model
@@ -69,11 +75,11 @@ plt.show()
 # For the noise level we suppose the noise following a gaussian dirbution.
 #
 
-# Setup the geometry 
+# Setup the geometry
 numberOfProjections = 600
 angularArc = 360.0
 sid = 300
-sdd = 500 
+sdd = 500
 geometry = rtk.ThreeDCircularProjectionGeometry.New()
 for i in range(0, numberOfProjections):
     angle = i * angularArc / numberOfProjections
@@ -82,27 +88,27 @@ for i in range(0, numberOfProjections):
 projection_stack_information = {
     "spacing": [1, 1, 1],
     "size": [100, 100, 600],
-    "origin": [-50, -50, 0],
+    "origin": [-50.0, -50.0, 0.0],
 }
 
 
 volume_information = {
     "spacing": [1, 1, 1],
     "size": [64, 64, 64],
-    "origin": [-32.0, -32.0, -32],
+    "origin": [-32.0, -32.0, -32.0],
 }
 
 # Instantiation of the operator
 noise_level = 3e-1
 physics = TomographyWithRTK(
-    geometry=geometry, 
+    geometry=geometry,
     projection_stack_information=projection_stack_information,
     volume_information=volume_information,
-    verbose=True, 
-    normalize=False, 
+    verbose=True,
+    normalize=False,
     noise_model=GaussianNoise(sigma=noise_level),
-    mode='conebeam',
-    ray_step_size=0.15
+    mode="conebeam",
+    ray_step_size=0.15,
 )
 
 # Application of the operator and computing the pseudo inverse using the FDK algorithm
@@ -121,8 +127,8 @@ fdk = physics.fbp(observation)
 #     \end{equation*}
 #
 #
-# where :math:`1/2 \|A(x)-y\|_2^2` is the a data-fidelity term, :math:`\lambda \|Dx\|_{2,1}(x)` is the total variation (TV)
-# norm of the image :math:`x`, and :math:`\lambda>0` is a regularisation parameters.
+# where :math:`1/2 \|A(x)-y\|_2^2` is the data-fidelity term, :math:`\lambda \|Dx\|_{2,1}(x)` is the total variation (TV)
+# norm of the image :math:`x`, and :math:`\lambda>0` is a regularisation parameter.
 #
 # We use a Proximal Gradient Descent (PGD) algorithm to solve the inverse problem.
 
@@ -139,12 +145,17 @@ plot_convergence_metrics = (
 
 # Algorithm parameters
 print("Calculating the operator norm this may take some time...")
-scaling = 1/ physics.compute_sqnorm(torch.randn_like(itk_gpu_tensor), max_iter=100, tol=1e0).item()
+scaling = (
+    1
+    / physics.compute_sqnorm(
+        torch.randn_like(itk_gpu_tensor), max_iter=100, tol=1e0
+    ).item()
+)
 print(scaling)
 
 stepsize = 0.99 * scaling
 lamb = 20  # TV regularisation parameter
-max_iter = 600 # 300
+max_iter = 600
 early_stop = True
 
 # Instantiate the algorithm class to solve the problem.
@@ -156,7 +167,8 @@ model = PGD(
     verbose=verbose,
     stepsize=stepsize,
     lambda_reg=lamb,
-    custom_init=lambda observation, physics: scaling * physics.A_adjoint(observation),  # initialize the optimization with backprojection
+    custom_init=lambda observation,
+    physics: scaling * physics.A_adjoint(observation),  # initialize with backprojection
 )
 
 
@@ -180,14 +192,18 @@ print(
     f"PGD reconstruction PSNR: {dinv.metric.PSNR(max_pixel=itk_gpu_tensor.max())(itk_gpu_tensor.unsqueeze(0), x_model).item():.2f} dB"
 )
 
-imgs = [itk_gpu_tensor[0, :, :, slice_of_interest, :], fdk[0, :, :, slice_of_interest, :], x_model[0, :, :, slice_of_interest, :]]
+imgs = [
+    itk_gpu_tensor[0, :, :, slice_of_interest, :],
+    fdk[0, :, :, slice_of_interest, :],
+    x_model[0, :, :, slice_of_interest, :],
+]
 plot(
     imgs,
     titles=["GT", "Filtered Back-Projection", "Recons."],
     save_dir=RESULTS_DIR,
     vmin=0.99,
     vmax=1.04,
-    rescale_mode='clip'
+    rescale_mode="clip",
 )
 
 # plot convergence curves
@@ -195,9 +211,9 @@ if plot_convergence_metrics:
     plot_curves(metrics, save_dir=RESULTS_DIR)
 
 plot(
-    observation[0, :, 50, :, :], 
+    observation[0, :, 50, :, :],
     titles=[f"Noisy sinogram"],
     vmax=55,
     save_dir=RESULTS_DIR,
-    rescale_mode='clip'
+    rescale_mode="clip",
 )
