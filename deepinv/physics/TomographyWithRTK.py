@@ -55,7 +55,7 @@ class TomographyWithRTK(LinearPhysics):
         """
         :param geometry: RTK geometry object defining source/detector trajectory.
         :param projection_stack_information: Dictionary describing the projection stack information
-            (size, spacing, origin, offset).
+            (size, spacing, origin).
         :param volume_information: Dictionary describing reconstruction
             volume grid (size, spacing, origin).
         :param str mode: Either ``"fanbeam"`` or ``"conebeam"``.
@@ -67,13 +67,14 @@ class TomographyWithRTK(LinearPhysics):
         (itk, rtk) = import_itk_rtk()
 
         super().__init__(*args, **kwargs)
-            
-        self._NB_STACK = 2
-        self._NB_STACK_PROJ = 1
+           
+        # A and A_adjoint use a ray-based approach with trilinear interpolation
+        # of the volume so they need at least two volume slices. One projection
+        # line is sufficient.
+        self._NB_STACK_VOL = 2
         self._CUDA_IMAGE_TYPE = itk.CudaImage[itk.F, 3]
 
         self.geometry = geometry
-        self.projectionOffY = projection_stack_information["offset"]
         self.normalize = normalize
         self.mode = mode
 
@@ -91,20 +92,20 @@ class TomographyWithRTK(LinearPhysics):
         # FANBEAM CONFIGURATION (2D embedded in 3D volume)
         # ---------------------------------------------------------
         if mode == 'fanbeam':
-            
+            # Information for A and A_adjoint. Information for fbp is computed in the function
             self.projection_stack_information["spacing"] = [
                 self.projection_stack_information["spacing"][0],
-                self.projection_stack_information["spacing"][0],
+                1., 
                 self.projection_stack_information["spacing"][1] 
             ]
             self.projection_stack_information["size"] = [
                 self.projection_stack_information["size"][0],
-                self._NB_STACK_PROJ,
+                1,
                 self.projection_stack_information["size"][1]
             ]
             self.projection_stack_information["origin"] = [
                 self.projection_stack_information["origin"][0],
-                -(self.projection_stack_information["spacing"][1] * self._NB_STACK_PROJ/2 + self.projectionOffY) + self.projection_stack_information["spacing"][1]/2 ,
+                -geometry.GetDetectorOffsetsY()[0],
                 self.projection_stack_information["origin"][1]
             ]
 
@@ -116,13 +117,13 @@ class TomographyWithRTK(LinearPhysics):
             ]
             self.volume_information["size"] = [
                 self.volume_information["size"][0],
-                self._NB_STACK,
+                self._NB_STACK_VOL,
                 self.volume_information["size"][1]
             ]
 
             self.volume_information["origin"] = [
                 self.volume_information["origin"][0],
-                -0.5 * (self._NB_STACK-1),
+                -0.5 * (self._NB_STACK_VOL-1),
                 self.volume_information["origin"][1]
             ]
 
@@ -181,7 +182,7 @@ class TomographyWithRTK(LinearPhysics):
 
         # Add a dimension to simulate a 2D projection in fanbeam mode
         if self.mode == 'fanbeam':
-            x_stacked = torch.stack([x_stacked.clone()] * self._NB_STACK, dim=1).to("cuda:0") # stack 4 slices of x
+            x_stacked = torch.stack([x_stacked.clone()] * self._NB_STACK_VOL, dim=1).to("cuda:0")
 
         # Cast from tensor to ITK cuda image
         imageSource_cuda = itk.cuda_image_from_cuda_array(x_stacked)
@@ -227,10 +228,6 @@ class TomographyWithRTK(LinearPhysics):
         (itk, rtk) = import_itk_rtk()
 
         y_stacked = y.squeeze(0).squeeze(0)
-
-        # Add a dimension to simulate a 2D backprojection in fanbeam mode
-        if self.mode == 'fanbeam':
-            y_stacked = torch.stack([y_stacked.clone()] * self._NB_STACK_PROJ, dim=1) # stack 4 slices of x
 
         # Cast from tensor to ITK cuda image
         projection_cuda = itk.cuda_image_from_cuda_array(y_stacked)
@@ -281,20 +278,27 @@ class TomographyWithRTK(LinearPhysics):
 
         y_stacked = y.squeeze(0).squeeze(0)
         
-        # Add a dimension to simulate a 2D reconstruction if in fanbeam mode
+        # fbp uses a voxel based approach, i.e., a bilinear interpolation of
+        # the projections so it needs at least two slices which is handled in
+        # the fbp function. One volume slice is sufficient.
+        nb_stack_proj = 2
         if self.mode == 'fanbeam':
-            y_stacked = torch.stack([y_stacked.clone()] * self._NB_STACK_PROJ, dim=1) # stack 4 slices of x
+            y_stacked = torch.stack([y_stacked.clone()] * nb_stack_proj, dim=1) # stack 4 slices of x
 
         # Cast from tensor to ITK cuda image
         projection_cuda = itk.cuda_image_from_cuda_array(y_stacked)
-        projection_cuda.SetOrigin(self.projection_stack_information["origin"])
+        origin = self.projection_stack_information["origin"]
+        origin[1] = -0.5 * (nb_stack_proj-1)
+        projection_cuda.SetOrigin(origin)
         projection_cuda.SetSpacing(self.projection_stack_information["spacing"])
 
         # Initialize the source
         fp_source = rtk.ConstantImageSource[self._CUDA_IMAGE_TYPE].New()
 
         fp_source.SetSize(self.volume_information["size"])
-        fp_source.SetOrigin(self.volume_information["origin"])
+        origin = self.volume_information["origin"]
+        origin[1] = 0.
+        fp_source.SetOrigin(origin)
         fp_source.SetSpacing(self.volume_information["spacing"])
         fp_source.SetConstant(0.0)
         fp_source.Update()                

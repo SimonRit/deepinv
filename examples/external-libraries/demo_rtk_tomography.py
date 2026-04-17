@@ -83,7 +83,6 @@ projection_stack_information = {
     "spacing": [1, 1, 1],
     "size": [100, 100, 600],
     "origin": [-50, -50, 0],
-    "offset": 0,
 }
 
 
