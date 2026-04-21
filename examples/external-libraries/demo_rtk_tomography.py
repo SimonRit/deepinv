@@ -4,11 +4,11 @@
 
 This example shows 3D cone-beam CT (CBCT) reconstruction using the Reconstruction Toolkit (RTK) library.
 
-We generate a Shepp–Logan phantom, simulate its projection using the RTK CUDA projector operator, and add noise to the measurements. The reconstruction is thus performed using a Proximal Gradient Descent (PGD) algorithm with a Total Variation (TV) prior, and the result is compared against the Feldkamp–Davis–Kress (FDK) reconstruction.
+We generate a Shepp–Logan phantom, simulate its projections using the RTK CUDA projector operator, and add noise to the measurements. The reconstruction is performed using a Proximal Gradient Descent (PGD) algorithm with a Total Variation (TV) prior, and the result is compared against the Feldkamp–Davis–Kress (FDK) reconstruction.
 
-We do this through the :class:`deepinv.physics.TomographyWithRTK` operator, which wraps the RTK <https://docs.openrtk.org/en/latest/>_ library. This class is defined at this end of this example.
+We do this with the :class:`deepinv.physics.TomographyWithRTK` operator, which wraps the RTK <https://docs.openrtk.org/>_ library. This class is defined at this end of this example.
 
-This example requires ITK and RTK to be installed in your current environment. They can be installed using: `pip install itk itk-rtk`
+This example requires ITK and RTK to be installed in your current environment. They can be installed using: `pip install itk-rtk-cuda128`
 
 """
 import itk
@@ -37,7 +37,7 @@ RESULTS_DIR = BASE_DIR / "results"
 # %%
 # Generation of the Shepp-Logan phantom
 # -----------------------------------------
-# Here, we generate the 3D phantom through the RTK library. And convert it from an ITK image to a Torch tensor.
+# Here, we generate the 3D phantom through the RTK library and convert it from an ITK image to a Torch tensor.
 # Note that the phantom values are from 0 to 2 rather than the normalized 0 to 1.
 
 ImageType = itk.Image[itk.F, 3]
@@ -47,7 +47,7 @@ source = rtk.constant_image_source(
     size=[64, 64, 64],
     spacing=[4.0] * 3,
     ttype=[ImageType],
-    origin=[-128.0, -128.0, -128.0],
+    origin=[-126.0, -126.0, -126.0],
 )
 
 shepploganFilter = rtk.DrawSheppLoganFilter.New()
@@ -64,6 +64,7 @@ plt.imshow(
     vmin=0.99,
     vmax=1.04,
     cmap="gray",
+    origin='lower',
 )
 plt.colorbar()
 plt.show()
@@ -71,8 +72,8 @@ plt.show()
 # %%
 # Definition of forward operator and noise model
 # -----------------------------------------------
-# First we define the geometry and then dfine the detector and image source corrdinate information
-# For the noise level we suppose the noise following a gaussian dirbution.
+# First we define the geometry and then the projections and volume source coordinate informations.
+# For the noise, we assume it follows a gaussian distribution.
 #
 
 # Setup the geometry
@@ -111,7 +112,7 @@ physics = TomographyWithRTK(
     ray_step_size=0.15,
 )
 
-# Application of the operator and computing the pseudo inverse using the FDK algorithm
+# Application of the operator and computation of the pseudo inverse using the FDK algorithm
 observation = physics(itk_gpu_tensor)
 fdk = physics.fbp(observation)
 
@@ -127,7 +128,7 @@ fdk = physics.fbp(observation)
 #     \end{equation*}
 #
 #
-# where :math:`1/2 \|A(x)-y\|_2^2` is the data-fidelity term, :math:`\lambda \|Dx\|_{2,1}(x)` is the total variation (TV)
+# where :math:`\frac{1}{2} \|A(x)-y\|_2^2` is the data-fidelity term, :math:`\lambda \|Dx\|_{2,1}(x)` is the total variation (TV)
 # norm of the image :math:`x`, and :math:`\lambda>0` is a regularisation parameter.
 #
 # We use a Proximal Gradient Descent (PGD) algorithm to solve the inverse problem.
@@ -173,7 +174,7 @@ model = PGD(
 
 
 # %%
-# Evaluate the model on the problem and plot the results.
+# Evaluate the model and plot the results
 # --------------------------------------------------------------------
 #
 # The model returns the output and the metrics computed along the iterations.
@@ -204,6 +205,7 @@ plot(
     vmin=0.99,
     vmax=1.04,
     rescale_mode="clip",
+    origin='lower',
 )
 
 # plot convergence curves
